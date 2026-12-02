@@ -34,22 +34,28 @@ function rng(seed) {
   };
 }
 
-function gridLegal(sol, useX, useH) {
+/* Kids sudoku is four or six across, so the size and box shape come from the
+   grid itself. A 9x9 takes the path it always did. */
+function gridLegal(sol, useX, useH, shape) {
+  const n = (shape && shape.n) || 9;
+  const boxW = (shape && shape.boxW) || 3, boxH = (shape && shape.boxH) || 3;
+  const full = ((1 << (n + 1)) - 2);
   const seen = function (idxs) {
     let m = 0;
     for (const i of idxs) {
       const d = sol[i];
-      if (d < 1 || d > 9) return false;
+      if (d < 1 || d > n) return false;
       if (m & (1 << d)) return false;
       m |= 1 << d;
     }
-    return m === 0x3FE;
+    return m === full;
   };
-  for (let r = 0; r < 9; r++) { const a = []; for (let c = 0; c < 9; c++) a.push(r * 9 + c); if (!seen(a)) return "row " + r; }
-  for (let c = 0; c < 9; c++) { const a = []; for (let r = 0; r < 9; r++) a.push(r * 9 + c); if (!seen(a)) return "col " + c; }
-  for (let b = 0; b < 9; b++) {
-    const a = [], br = ((b / 3) | 0) * 3, bc = (b % 3) * 3;
-    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) a.push((br + r) * 9 + bc + c);
+  for (let r = 0; r < n; r++) { const a = []; for (let c = 0; c < n; c++) a.push(r * n + c); if (!seen(a)) return "row " + r; }
+  for (let c = 0; c < n; c++) { const a = []; for (let r = 0; r < n; r++) a.push(r * n + c); if (!seen(a)) return "col " + c; }
+  const across = (n / boxW) | 0;
+  for (let b = 0; b < n; b++) {
+    const a = [], br = ((b / across) | 0) * boxH, bc = (b % across) * boxW;
+    for (let r = 0; r < boxH; r++) for (let c = 0; c < boxW; c++) a.push((br + r) * n + bc + c);
     if (!seen(a)) return "box " + b;
   }
   if (useX) {
@@ -99,7 +105,7 @@ function checkBook(bookId) {
   const seq = mod.kdpBandSequence(mod.kdpBands(book), book.mode);
   const ranges = mod.kdpBandRanges(mod.kdpBands(book));
   const modes = mod.kdpBookModes(mod.kdpBands(book), book.mode);
-  const lvl = function (i) { return mod.DIFF_LABEL[seq[i].difficulty] || seq[i].difficulty; };
+  const lvl = function (i) { return mod.KDP_LEVEL_LABEL[seq[i].difficulty] || seq[i].difficulty; };
   if (ranges.length > 1)
     console.log("  bands: " + ranges.map(function (r) {
       return (modes.length > 1 ? r.mode + " " : "") + r.difficulty + " " + r.from + "-" + r.to;
@@ -123,10 +129,20 @@ function checkBook(bookId) {
     const P = first.deck[idx];
     const kind = seq[idx].mode;
     const useX = kind === "x", useH = kind === "hyper";
-    const why = gridLegal(P.sol, useX, useH);
+    const shape = mod.kdpGridShape(P);
+    const why = gridLegal(P.sol, useX, useH, shape);
     if (why) { bad.push("#" + (idx + 1) + " printed solution is not a legal grid (" + why + ")"); continue; }
 
-    if (kind === "killer") {
+    if (kind === "kids") {
+      /* The promise a kids book makes is stronger than "one answer": it has to
+         be reachable without ever guessing, or a child is stuck for good. */
+      const vals = new Uint8Array(shape.n * shape.n);
+      for (let i = 0; i < vals.length; i++) if (P.given[i]) vals[i] = P.sol[i];
+      const c = mod.kidsCount(vals, shape.n, shape.boxW, shape.boxH, 2);
+      if (c !== 1) { bad.push("#" + (idx + 1) + " has " + c + " solutions, not 1"); continue; }
+      if (!mod.kidsSinglesSolvable(vals, shape.n, shape.boxW, shape.boxH))
+        bad.push("#" + (idx + 1) + " cannot be finished without guessing");
+    } else if (kind === "killer") {
       for (const g of P.cages) {
         let sum = 0, m = 0;
         for (const c of g.cells) {

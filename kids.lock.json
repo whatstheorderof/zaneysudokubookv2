@@ -1,0 +1,5 @@
+{
+  "sha256File": "e34b20a71f9057d795a0ff5c0d973c7783a17e58d680504753a745e39c592050",
+  "bytes": 9932,
+  "note": "kids.js makes the 4x4 and 6x6 grids. It is not vendored from the site \u2014 it lives here \u2014 but editing it changes every kids puzzle in every book already printed, exactly as editing engine.js would. Change it deliberately, bump this lock with dev/lock-kids.py, and re-verify any book meant for reprint."
+}

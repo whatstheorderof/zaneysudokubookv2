@@ -18,6 +18,11 @@ const path = require("path");
 
 const ROOT = path.dirname(__dirname);
 const BASE = process.env.KDP_URL || "http://127.0.0.1:8777/";
+/* Which book to export. Worth running over a kids book as well as a 9x9 one:
+   the little grids are made by kids.js, which the dealing workers only have
+   because the page hands it to them alongside the engine. If that wiring
+   broke, only a real browser would notice. */
+const BOOK = process.env.KDP_BOOK || "ZS-001";
 
 (async () => {
   /* CHROME_PATH lets you point at a Chromium that is already on the machine,
@@ -40,13 +45,13 @@ const BASE = process.env.KDP_URL || "http://127.0.0.1:8777/";
   console.log("library  :", ids.join(", "));
 
   /* select ZS-001 and read the numbers back */
-  await page.click("#libBody tr.book[data-id='ZS-001']");
+  await page.click("#libBody tr.book[data-id='" + BOOK + "']");
   await page.waitForTimeout(300);
   const readout = await page.textContent("#readout");
   console.log("pages    :", (readout.match(/Pages\s*([\d]+)/) || [])[1]);
   console.log("spine    :", (readout.match(/Spine\s*([\d.]+ in \/ [\d.]+ cm)/) || [])[1]);
   console.log("cover    :", (readout.match(/Cover wrap\s*([\d.]+ × [\d.]+ in)/) || [])[1]);
-  await page.screenshot({ path: path.join(ROOT, "out", "tool.png"), fullPage: true });
+  await page.screenshot({ path: path.join(ROOT, "out", "tool-" + BOOK + ".png"), fullPage: true });
 
   /* a real export through the worker pool */
   await page.check("#xProof");
@@ -54,12 +59,12 @@ const BASE = process.env.KDP_URL || "http://127.0.0.1:8777/";
   const dl = page.waitForEvent("download", { timeout: 180000 });
   await page.click("#btnExport");
   const download = await dl;
-  const outPath = path.join(ROOT, "out", "browser-export.pdf");
+  const outPath = path.join(ROOT, "out", "browser-export-" + BOOK + ".pdf");
   await download.saveAs(outPath);
   console.log("download :", download.suggestedFilename(), fs.statSync(outPath).size + " bytes");
   await page.waitForTimeout(500);
   console.log("status   :", (await page.textContent("#progress")).trim().slice(0, 120));
-  await page.screenshot({ path: path.join(ROOT, "out", "tool-exported.png"), fullPage: true });
+  await page.screenshot({ path: path.join(ROOT, "out", "tool-exported-" + BOOK + ".png"), fullPage: true });
 
   console.log("pageerrors:", errors.length ? errors : "none");
   console.log("console errors:", consoleErrors.length ? consoleErrors : "none");
@@ -68,9 +73,10 @@ const BASE = process.env.KDP_URL || "http://127.0.0.1:8777/";
 
   let fail = errors.length + consoleErrors.length + badResponses.length;
 
-  const ref = path.join(ROOT, "out", "ZS-001-proof.pdf");
+  const ref = path.join(ROOT, "out", BOOK + "-proof.pdf");
   if (!fs.existsSync(ref)) {
-    console.log("reference: out/ZS-001-proof.pdf missing — run: node dev/kdp-harness.js ZS-001 out 24");
+    console.log("reference: out/" + BOOK + "-proof.pdf missing — run: node dev/kdp-harness.js " +
+                BOOK + " out 24");
   } else {
     const a = fs.readFileSync(ref), b = fs.readFileSync(outPath);
     if (a.equals(b)) console.log("byte match: browser export === node build (" + a.length + " bytes)");

@@ -100,5 +100,45 @@
     "pageCount": 0,
     "published": null,
     "asin": null
+  },
+  "ZS-006": {
+    "title": "Sudoku for Kids",
+    "volume": "Vol 1",
+    "mode": "kids",
+    "difficulty": "4x4-easy",
+    "preset": "8.5x11/2up",
+    "seedStart": 55000,
+    "seedEnd": 55099,
+    "puzzleCount": 100,
+    "bands": [
+      {
+        "mode": "kids",
+        "difficulty": "4x4-easy",
+        "count": 20
+      },
+      {
+        "mode": "kids",
+        "difficulty": "4x4",
+        "count": 20
+      },
+      {
+        "mode": "kids",
+        "difficulty": "6x6-easy",
+        "count": 20
+      },
+      {
+        "mode": "kids",
+        "difficulty": "6x6",
+        "count": 20
+      },
+      {
+        "mode": "kids",
+        "difficulty": "9x9",
+        "count": 20
+      }
+    ],
+    "pageCount": 0,
+    "published": null,
+    "asin": null
   }
 }

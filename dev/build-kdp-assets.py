@@ -13,7 +13,7 @@ at print resolution but does not bloat every PDF that carries it.
 --check is the important one: it proves the committed assets.js is exactly what
 this script produces, so nobody has to trust that it was regenerated.
 """
-import base64, io, os, sys, hashlib
+import base64, io, os, re, sys, hashlib
 
 from PIL import Image
 
@@ -61,15 +61,44 @@ def build():
     return js, g.size, len(png)
 
 
+def decode(js_text):
+    """Pull the PNG back out of an assets.js and return it as an image."""
+    m = re.search(r'imprint:\s*\n\s*((?:"[^"]*"\s*\+?\s*)+)', js_text or "")
+    if not m:
+        return None
+    b64 = "".join(re.findall(r'"([^"]*)"', m.group(1)))
+    if "," not in b64:
+        return None
+    try:
+        return Image.open(io.BytesIO(base64.b64decode(b64.split(",", 1)[1]))).copy()
+    except Exception:
+        return None
+
+
 if __name__ == "__main__":
     js, size, nbytes = build()
     if "--check" in sys.argv:
         have = io.open(OUT, encoding="utf-8").read() if os.path.exists(OUT) else ""
-        if have != js:
-            print("  assets.js does NOT match a fresh build from dev/imprint-mark.png")
-            print("  rebuild with: python3 dev/build-kdp-assets.py")
+        # Compare the IMAGE, not the PNG bytes. A different Pillow release
+        # compresses the same pixels differently, and rebuilding assets.js over
+        # that would change the bytes of every PDF and break reprint matching
+        # for anything already on sale — for no change to what is printed.
+        mine = decode(js)
+        theirs = decode(have)
+        if theirs is None:
+            print("  assets.js is missing or unreadable — build it with: "
+                  "python3 dev/build-kdp-assets.py")
             sys.exit(1)
-        print("  assets.js reproduces exactly (%dx%d, %d bytes of PNG)" % (size[0], size[1], nbytes))
+        if theirs.size != mine.size or theirs.mode != mine.mode or theirs.tobytes() != mine.tobytes():
+            print("  assets.js does NOT hold the artwork in dev/imprint-mark.png")
+            print("  committed %s %s, a fresh build gives %s %s"
+                  % (theirs.size, theirs.mode, mine.size, mine.mode))
+            print("  rebuild with: python3 dev/build-kdp-assets.py — but note that this "
+                  "changes the bytes of every exported book")
+            sys.exit(1)
+        note = "" if have == js else "  (same pixels, different PNG compression — " \
+                                      "a newer Pillow; left alone on purpose)"
+        print("  assets.js holds the right artwork (%dx%d)%s" % (size[0], size[1], note))
     else:
         io.open(OUT, "w", encoding="utf-8").write(js)
         print("wrote assets.js — %dx%d, %d bytes of PNG" % (size[0], size[1], nbytes))

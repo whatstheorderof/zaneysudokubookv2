@@ -37,6 +37,8 @@ function check(name, ok, detail) {
 const rawHtml = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
 const books = JSON.parse(fs.readFileSync(path.join(ROOT, "books.json"), "utf8"));
 const engineSrc = fs.readFileSync(path.join(ROOT, "engine.js"), "utf8");
+const kidsSrc = fs.readFileSync(path.join(ROOT, "kids.js"), "utf8");
+const kidsLock = fs.readFileSync(path.join(ROOT, "kids.lock.json"), "utf8");
 const engineLock = fs.readFileSync(path.join(ROOT, "engine.lock.json"), "utf8");
 
 const scriptSrcs = [];
@@ -44,10 +46,11 @@ const html = rawHtml.replace(/<script src="([^"]+)"><\/script>/g, function (_, s
   scriptSrcs.push(src);
   return "";
 });
-check("index.html loads its six scripts in order", scriptSrcs.length === 6 &&
+check("index.html loads its seven scripts in order", scriptSrcs.length === 7 &&
   /jspdf/.test(scriptSrcs[0]) && /engine\.js/.test(scriptSrcs[1]) &&
-  /fonts\.js/.test(scriptSrcs[2]) && /assets\.js/.test(scriptSrcs[3]) &&
-  /core\.js/.test(scriptSrcs[4]) && /app\.js/.test(scriptSrcs[5]),
+  /kids\.js/.test(scriptSrcs[2]) && /fonts\.js/.test(scriptSrcs[3]) &&
+  /assets\.js/.test(scriptSrcs[4]) && /core\.js/.test(scriptSrcs[5]) &&
+  /app\.js/.test(scriptSrcs[6]),
   scriptSrcs.join(" -> "));
 
 const errors = [];
@@ -69,7 +72,9 @@ win.fetch = function (url) {
   const body = u.indexOf("books.json") >= 0 ? JSON.stringify(books)
     : u.indexOf("engine.lock.json") >= 0 ? engineLock
       : u.indexOf("engine.js") >= 0 ? engineSrc
-        : null;
+        : u.indexOf("kids.lock.json") >= 0 ? kidsLock
+          : u.indexOf("kids.js") >= 0 ? kidsSrc
+            : null;
   if (body === null) return Promise.reject(new Error("unexpected fetch: " + u));
   return Promise.resolve({
     ok: true, status: 200,
@@ -100,7 +105,7 @@ const settle = function (ms) { return new Promise(function (r) { setTimeout(r, m
 const shown = function (sel) { return win.getComputedStyle($(sel)).display !== "none"; };
 
 function run() {
-  check("all six scripts evaluate with no uncaught error", errors.length === 0,
+  check("all seven scripts evaluate with no uncaught error", errors.length === 0,
     errors.length ? errors.slice(0, 2).join(" | ") : "clean load");
   check("the vendored jsPDF is a working UMD build",
     typeof G("window.jspdf") === "object" && typeof G("window.jspdf.jsPDF") === "function");
@@ -126,7 +131,9 @@ function run() {
 
   return settle(200).then(function () {
     check("the page fetches only its own files", fetched.length > 0 &&
-      fetched.every(function (u) { return /books\.json|engine\.js|engine\.lock\.json/.test(u); }),
+      fetched.every(function (u) {
+        return /books\.json|engine\.js|engine\.lock\.json|kids\.js|kids\.lock\.json/.test(u);
+      }),
       fetched.join(", "));
     check("the engine is verified against its lock on load",
       /engine verified/.test($("#engineStatus").innerHTML), $("#engineStatus").textContent.trim());
@@ -205,6 +212,17 @@ function run() {
     $("#fMode").dispatchEvent(new win.Event("change", { bubbles: true }));
     check("levels follow the puzzle type",
       Array.prototype.map.call($("#fDiff").options, function (o) { return o.value; }).join(",") === G("X_DIFFS").join(","));
+    /* Kids sudoku is sold on being easier than anything else here, so it
+       offers grid sizes rather than difficulties. */
+    $("#fMode").value = "kids";
+    $("#fMode").dispatchEvent(new win.Event("change", { bubbles: true }));
+    check("Kids Sudoku is offered, and it offers grid sizes rather than levels",
+      Array.prototype.some.call($("#fMode").options, function (o) { return o.value === "kids"; }) &&
+      Array.prototype.map.call($("#fDiff").options, function (o) { return o.value; }).join(",") ===
+        "4x4-easy,4x4,6x6-easy,6x6,9x9",
+      Array.prototype.map.call($("#fDiff").options, function (o) { return o.textContent; }).join(" / "));
+    $("#fMode").value = "x";
+    $("#fMode").dispatchEvent(new win.Event("change", { bubbles: true }));
     $("#fTrim").value = "6x9";
     $("#fTrim").dispatchEvent(new win.Event("change", { bubbles: true }));
     $("#fTargetMode").value = "puzzles";

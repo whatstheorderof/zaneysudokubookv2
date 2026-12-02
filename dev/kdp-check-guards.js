@@ -504,7 +504,7 @@ allows("nothing printed in a book mentions seeds or generating puzzles", functio
   const plan = mod.kdpPlan("5.06x7.81/1up", 336);
   const found = [];
   for (const m of [["killer", "easy"], ["classic", "medium"], ["classic", "cowards"],
-                   ["x", "expert"], ["hyper", "easy"]]) {
+                   ["x", "expert"], ["hyper", "easy"], ["kids", "4x4"], ["kids", "9x9"]]) {
     const front = mod.kdpDefaultFront(m[0], m[1], { puzzleCount: 336 });
     const cfg = {
       bookId: "ZS-999", mode: m[0], diff: m[1], seedStart: 1, seedEnd: 336,
@@ -639,6 +639,148 @@ allows("the sheet cannot be paginated without real font metrics", function () {
   return threw.split("—")[1].trim().slice(0, 60) + "…";
 });
 
+console.log("\n=== kids sudoku ===");
+
+allows("every kids level still deals the puzzles it has always dealt", function () {
+  /* The seed used to come from a level's POSITION in KIDS_LEVELS. Slotting an
+     easier rung in at the front would then have silently re-dealt every puzzle
+     in every kids book already printed — the worst kind of bug here, because
+     nothing fails, the books just quietly stop matching. Salts are written out
+     per level now, and these fingerprints pin them. A failure here means a salt
+     was reordered or reused, not that a test needs updating. */
+  const want = {
+    "4x4-easy": "492b7ce07da6019a",
+    "4x4":      "500bb7823158b232",
+    "6x6-easy": "c6bd6c42bac5b7e2",
+    "6x6":      "e8d432208ba7c487",
+    "9x9":      "e5707cb92b7c2c1e"
+  };
+  const crypto = require("crypto");
+  for (const lv of mod.KIDS_LEVELS) {
+    const got = crypto.createHash("sha256")
+      .update(mod.kdpFingerprint(mod.dealKids(55000, lv))).digest("hex").slice(0, 16);
+    if (got !== want[lv])
+      throw new Error(lv + " now deals " + got + ", it has always dealt " + want[lv] +
+        " — check KIDS_SALT was not reordered or reused");
+  }
+  /* And no two levels may share a salt, which would make them deal alike. */
+  const seen = {};
+  for (const lv of mod.KIDS_LEVELS) {
+    const salt = mod.KIDS_SALT[lv];
+    if (!salt) throw new Error(lv + " has no salt");
+    if (seen[salt]) throw new Error(lv + " and " + seen[salt] + " share salt " + salt);
+    seen[salt] = lv;
+  }
+  return mod.KIDS_LEVELS.length + " levels, all dealing as first published";
+});
+
+allows("kids sudoku climbs from five squares to a full grid", function () {
+  const lv = mod.kdpValidDifficulties("kids");
+  if (lv.join(",") !== "4x4-easy,4x4,6x6-easy,6x6,9x9") throw new Error("levels are " + lv.join(","));
+  /* Easiest first, and strictly easier each step down: a rung that left more
+     squares to find than the one before it would make a climbing book dip. */
+  let prev = -1;
+  const steps = [];
+  for (const d of lv) {
+    const toFind = mod.KIDS_SIZE[d] * mod.KIDS_SIZE[d] - mod.KIDS_GIVENS[d];
+    if (toFind <= prev) throw new Error(d + " asks for " + toFind + " squares, no more than the rung before");
+    prev = toFind;
+    steps.push(mod.KDP_LEVEL_LABEL[d] + ":" + toFind);
+    if (!mod.KIDS_AGES[d]) throw new Error(d + " has no age guidance");
+  }
+  if (mod.KIDS_SIZE[lv[0]] !== 4 || mod.KIDS_GIVENS[lv[0]] !== 11)
+    throw new Error("the first rung should be a 4x4 with 11 showing");
+  if (mod.KDP_MODE_NAME.kids !== "Kids Sudoku") throw new Error(mod.KDP_MODE_NAME.kids);
+  /* The labels have to print, hyphen-free multiplication sign and all. */
+  const cfg = { front: mod.kdpDefaultFront("kids", "4x4", {}), puzzles: [],
+                bands: lv.map(function (d) { return { mode: "kids", difficulty: d, count: 10 }; }) };
+  const miss = mod.kdpUnsupportedChars(cfg, H.FONTS.charset);
+  if (miss.length) throw new Error("unprintable: " + miss.map(function (x) { return x.code; }).join(","));
+  return lv.map(function (d) { return mod.KDP_LEVEL_LABEL[d]; }).join(" → ");
+});
+
+allows("the little grids really are 4x4 and 6x6, and the big one is the engine's", function () {
+  const want = { "4x4-easy": [4, 2, 2, 11], "4x4": [4, 2, 2, 8],
+                 "6x6-easy": [6, 3, 2, 24], "6x6": [6, 3, 2, 18], "9x9": [9, 3, 3, 47] };
+  const out = [];
+  for (const lv of mod.KIDS_LEVELS) {
+    const P = mod.dealKids(80000, lv);
+    const sh = mod.kdpGridShape(P);
+    const w = want[lv];
+    if (P.sol.length !== w[0] * w[0]) throw new Error(lv + ": " + P.sol.length + " cells");
+    if (sh.n !== w[0] || sh.boxW !== w[1] || sh.boxH !== w[2])
+      throw new Error(lv + ": shape read back as " + sh.n + " " + sh.boxW + "x" + sh.boxH);
+    let given = 0;
+    for (let i = 0; i < P.given.length; i++) if (P.given[i]) given++;
+    if (given !== w[3]) throw new Error(lv + ": " + given + " digits showing, expected " + w[3]);
+    if (P.kind !== "kids") throw new Error(lv + ": kind is " + P.kind);
+    out.push(lv + " " + sh.n + "x" + sh.n + "/" + given);
+  }
+  /* The 9x9 level is the engine's Coward's classic re-labelled, not a second
+     9x9 generator living in this repo. */
+  const kid = mod.dealKids(80001, "9x9"), cow = mod.dealClassic(80001, "cowards");
+  if (String(kid.sol) !== String(cow.sol) || String(kid.given) !== String(cow.given))
+    throw new Error("the kids 9x9 is not the engine's Coward's classic");
+  return out.join(" · ");
+});
+
+allows("no kids puzzle needs a guess, and none has two answers", function () {
+  /* The whole category rests on this. A child who hits a point where the only
+     way on is to try something and rub it out has been handed a broken book. */
+  let checked = 0;
+  for (const lv of ["4x4-easy", "4x4", "6x6-easy", "6x6"]) {
+    for (let i = 0; i < 40; i++) {
+      const P = mod.dealKids(81000 + i, lv);
+      const sh = mod.kdpGridShape(P);
+      const vals = new Uint8Array(sh.n * sh.n);
+      for (let k = 0; k < vals.length; k++) if (P.given[k]) vals[k] = P.sol[k];
+      const c = mod.kidsCount(vals, sh.n, sh.boxW, sh.boxH, 3);
+      if (c !== 1) throw new Error(lv + " #" + i + " has " + c + " answers");
+      if (!mod.kidsSinglesSolvable(vals, sh.n, sh.boxW, sh.boxH))
+        throw new Error(lv + " #" + i + " cannot be finished by obvious steps alone");
+      checked++;
+    }
+  }
+  /* And a wrong grid is actually caught — the checker is not just saying yes. */
+  const bad = new Uint8Array(16);
+  bad[0] = 1; bad[1] = 1;                     /* 1 twice in the top row */
+  if (mod.kidsCount(bad, 4, 2, 2, 2) !== 0) throw new Error("an illegal grid was accepted");
+  const open = new Uint8Array(16);            /* nothing given: many answers */
+  if (mod.kidsCount(open, 4, 2, 2, 2) < 2) throw new Error("an empty grid should have many answers");
+  return checked + " puzzles, all unique and all solvable by singles";
+});
+
+allows("a 4x4 and a 9x9 can never be mistaken for the same puzzle", function () {
+  /* The fingerprint used to read eighty-one cells whatever the grid. On a
+     sixteen-cell puzzle that walks off the end, and every short grid hashes
+     alike — the repeat check would have passed a book full of duplicates. */
+  const seen = {};
+  for (const lv of mod.KIDS_LEVELS) {
+    const f = mod.kdpFingerprint(mod.dealKids(82000, lv));
+    if (seen[f]) throw new Error(lv + " and " + seen[f] + " fingerprinted the same");
+    seen[f] = lv;
+  }
+  const deck = [];
+  for (let i = 0; i < 60; i++) deck.push(mod.dealKids(82100 + i, "4x4"));
+  const dupes = mod.kdpFindDuplicates(deck);
+  if (dupes.length) throw new Error("60 4x4 puzzles contained " + dupes.length + " repeat(s)");
+  return mod.KIDS_LEVELS.length + " levels, " + mod.KIDS_LEVELS.length +
+         " fingerprints; 60 consecutive 4x4 puzzles all distinct";
+});
+
+allows("a kids book plans, and carries no killer cheat sheet", function () {
+  const plan = mod.kdpPlan("8.5x11/2up", 90, { modes: ["kids"] });
+  if (plan.comboPages) throw new Error("a kids book got the cage-combinations sheet");
+  const front = mod.kdpDefaultFront("kids", "4x4", { modes: ["kids"] });
+  if (front.howto.length !== 2) throw new Error(front.howto.length + " rules pages");
+  const h1 = front.howto[0].filter(function (b) { return b.t === "h1"; })[0];
+  if (!h1 || h1.s !== "How to play") throw new Error("rules open with " + (h1 && h1.s));
+  /* A mixed book with killer AND kids in it gets both: kids rules and the sheet. */
+  const mixed = mod.kdpPlan("8.5x11/2up", 90, { modes: ["kids", "killer"] });
+  if (!mixed.comboPages) throw new Error("killer in the book but no cheat sheet");
+  return plan.total + "pp for 90 kids puzzles, no sheet";
+});
+
 allows("a book carries the rules for every kind of sudoku in it", function () {
   /* The reason this matters: a reader who opens a variety book at the killer
      section and finds only the classic rules cannot play it. */
@@ -714,8 +856,8 @@ allows("every mode has as many how-to-play pages as the plan reserves", function
   const plan = mod.kdpPlan("5.06x7.81/1up", 336);
   const reserved = plan.pages.filter(function (p) { return p.kind === "howto"; }).length;
   const out = [];
-  for (const m of ["killer", "classic", "x", "hyper"]) {
-    const f = mod.kdpDefaultFront(m, m === "classic" ? "medium" : "easy", {});
+  for (const m of ["killer", "classic", "x", "hyper", "kids"]) {
+    const f = mod.kdpDefaultFront(m, m === "classic" ? "medium" : m === "kids" ? "4x4" : "easy", {});
     if (f.howto.length !== reserved)
       throw new Error(m + " has " + f.howto.length + " how-to page(s), the plan reserves " + reserved);
     out.push(m + ":" + f.howto.length);

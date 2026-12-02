@@ -18,7 +18,7 @@ function esc(s) {
 }
 function setStatus(el, html, cls) { el.className = "status " + (cls || ""); el.innerHTML = html; }
 function money(v, cur) { return (cur === "GBP" ? "£" : "$") + v.toFixed(2); }
-function diffName(d) { return (DIFF_LABEL && DIFF_LABEL[d]) || d; }
+function diffName(d) { return KDP_LEVEL_LABEL[d] || d; }
 
 let LIB = {};
 let SELECTED = null;
@@ -216,7 +216,13 @@ function downloadCover() {
 /* ---------------------------------------------------------------------------
    Editor
 --------------------------------------------------------------------------- */
-const MODES = [["killer", "Killer"], ["classic", "Classic"], ["x", "Sudoku X"], ["hyper", "Hyper"]];
+const MODES = [["killer", "Killer"], ["classic", "Classic"], ["x", "Sudoku X"],
+               ["hyper", "Hyper"], ["kids", "Kids"]];
+/* What "one of each type" builds. Kids sudoku is left out on purpose: a
+   variety book for grown-ups with 4x4 grids in the middle of it is nobody's
+   book. Kids is still there in each section's own dropdown for anyone who
+   does want to mix it. */
+const VARIETY_MODES = MODES.filter(function (m) { return m[0] !== "kids"; });
 
 function fillDiffSelect(sel, mode, want) {
   const ds = kdpValidDifficulties(mode);
@@ -564,25 +570,41 @@ function wirePriceInputs(plan) {
 let enginePromise = null;
 function getEngine() {
   if (enginePromise) return enginePromise;
+  const grab = function (f, asJson) {
+    return fetch("./" + f, { cache: "no-store" }).then(function (r) {
+      if (!r.ok) throw new Error(f + " " + r.status);
+      return asJson ? r.json() : r.text();
+    });
+  };
+  /* Two puzzle makers now: the vendored 9x9 engine, and kids.js for the 4x4
+     and 6x6 grids it does not know about. Both are hash-locked and both are
+     handed to the dealing workers, which is why they are fetched as text. */
   enginePromise = Promise.all([
-    fetch("./engine.js", { cache: "no-store" }).then(function (r) {
-      if (!r.ok) throw new Error("engine.js " + r.status); return r.text();
-    }),
-    fetch("./engine.lock.json", { cache: "no-store" }).then(function (r) {
-      if (!r.ok) throw new Error("engine.lock.json " + r.status); return r.json();
-    })
+    grab("engine.js"), grab("engine.lock.json", true),
+    grab("kids.js"), grab("kids.lock.json", true)
   ]).then(function (res) {
-    const src = res[0], lock = res[1];
-    if (!self.crypto || !self.crypto.subtle) return { src: src, lock: lock, sha: null, unverified: true };
-    return crypto.subtle.digest("SHA-256", new TextEncoder().encode(src)).then(function (buf) {
-      const hex = Array.prototype.map.call(new Uint8Array(buf), function (b) {
-        return ("0" + b.toString(16)).slice(-2);
-      }).join("");
-      if (hex !== lock.sha256File)
+    const src = res[0], lock = res[1], kidsSrc = res[2], kidsLock = res[3];
+    const both = src + "\n" + kidsSrc;
+    if (!self.crypto || !self.crypto.subtle)
+      return { src: both, lock: lock, sha: null, unverified: true };
+    const sha = function (text) {
+      return crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)).then(function (buf) {
+        return Array.prototype.map.call(new Uint8Array(buf), function (b) {
+          return ("0" + b.toString(16)).slice(-2);
+        }).join("");
+      });
+    };
+    return Promise.all([sha(src), sha(kidsSrc)]).then(function (h) {
+      if (h[0] !== lock.sha256File)
         throw new Error("engine.js does not match engine.lock.json.\nexpected " + lock.sha256File +
-          "\nfound    " + hex + "\n\nThat file is copied from the site and must not be edited here — " +
+          "\nfound    " + h[0] + "\n\nThat file is copied from the site and must not be edited here — " +
           "changing it changes every puzzle in every book you have already printed.");
-      return { src: src, lock: lock, sha: hex };
+      if (h[1] !== kidsLock.sha256File)
+        throw new Error("kids.js does not match kids.lock.json.\nexpected " + kidsLock.sha256File +
+          "\nfound    " + h[1] + "\n\nThat file makes every 4x4 and 6x6 puzzle. Changing it changes " +
+          "every kids book you have already printed. If you meant to, re-stamp the lock with " +
+          "dev/lock-kids.py.");
+      return { src: both, lock: lock, sha: h[0], kidsSha: h[1] };
     });
   }).catch(function (e) { enginePromise = null; throw e; });
   return enginePromise;
@@ -592,11 +614,13 @@ const WORKER_TAIL =
   ';onmessage=function(e){var d=e.data;' +
   'var p = d.kind==="classic"?dealClassic(d.num,d.diff)' +
   ' : d.kind==="x"?dealX(d.num,d.diff) : d.kind==="hyper"?dealHyper(d.num,d.diff)' +
+  ' : d.kind==="kids"?dealKids(d.num,d.diff)' +
   ' : dealPuzzle(d.num,d.diff);' +
   'postMessage({i:d.i,num:d.num,diff:d.diff,kind:d.kind,sol:Array.from(p.sol),' +
   'cages:p.cages,cageOf:Array.from(p.cageOf),given:Array.from(p.given)});};';
 
 function dealSync(kind, diff, num) {
+  if (kind === "kids") return dealKids(num, diff);
   if (kind === "classic") return dealClassic(num, diff);
   if (kind === "x") return dealX(num, diff);
   if (kind === "hyper") return dealHyper(num, diff);
@@ -834,7 +858,7 @@ $("#btnVariety").addEventListener("click", function () {
   const want = $("#fClimb").checked ? null : $("#fDiff").value;
   $("#fClimb").checked = true; syncDiffMode();
   $("#bands").innerHTML = "";
-  for (const m of MODES) {
+  for (const m of VARIETY_MODES) {
     const ds = kdpValidDifficulties(m[0]);
     addBandRow(m[0], ds.indexOf(want) >= 0 ? want : ds[Math.min(1, ds.length - 1)], 1);
   }

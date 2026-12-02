@@ -73,6 +73,54 @@ edge carries it too, and the front matter gets a page explaining the
 arrangement so a reader knows where they are rather than thinking the book is
 inconsistent.
 
+### Kids Sudoku
+
+A category of its own, because the gentlest adult level — Coward’s classic, 47
+digits already filled in — is still a nine-by-nine grid and still too much for a
+young child. Kids Sudoku offers **grid sizes and fill levels instead of
+difficulties**, five rungs covering roughly ages 3 to 10:
+
+| Level | Grid | Digits | Filled in | **To find** | Suits |
+|---|---|---|---|---|---|
+| 4×4 Starter | 16 squares | 1–4 | 11 | **5** | 3–5, with a grown-up |
+| 4×4 | 16 squares | 1–4 | 8 | **8** | 4–6 |
+| 6×6 Starter | 36 squares | 1–6 | 24 | **12** | 5–7 |
+| 6×6 | 36 squares | 1–6 | 18 | **18** | 6–8 |
+| 9×9 Easy | 81 squares | 1–9 | 47 | **34** | 8–10 |
+
+Four-by-four is the smallest a sudoku can be — below that there is nothing to
+deduce — so "easier than 4×4" means **starting with more of it already filled
+in**, not a smaller grid. The first rung leaves five squares to find.
+
+Set a book to **Gets harder as it goes** with one section of each and it climbs
+from five squares to a full grid, and the about page tells a parent what is in
+each section and roughly who it suits. That is the book most parents are
+actually looking for.
+
+Two things are true of every kids puzzle, and both are tested:
+
+* exactly one answer, and
+* **reachable without ever guessing** — naked and hidden singles only, no
+  chains, nothing to try and rub out. A child who has to guess has been handed
+  a broken puzzle.
+
+The 4×4 and 6×6 grids are made by `kids.js`, because the vendored engine only
+knows nine-by-nine. It is hash-locked in `kids.lock.json` for the same reason
+`engine.js` is: editing it changes every kids puzzle in every book already
+printed. Change it on purpose, then re-stamp with `python3 dev/lock-kids.py`.
+
+Each level has an explicit **seed salt** in `KIDS_SALT`. Never reorder or reuse
+one: the salt used to be the level’s position in the list, so adding an easier
+rung at the front re-dealt every puzzle in every kids book already printed, with
+nothing failing to tell you. A test pins the fingerprints.
+
+The 9×9 level is not a second generator — it is the engine’s Coward’s classic
+under a friendlier name, which already carries the no-guessing guarantee.
+
+Kids is deliberately left out of the **One of each type** button: a variety book
+for grown-ups with 4×4 grids in the middle of it is nobody’s book. It is still
+in each section’s own type dropdown if you want to mix it.
+
 Seeds stay one contiguous run — puzzle *i* is always seed `seedStart + i`. The
 generator hashes difficulty into the seed, so the same seed at a different level
 is a different puzzle, and the band split is part of the book's identity as much
@@ -92,10 +140,13 @@ reviewers.
 slow ones — 336 grids take a minute or two across the worker pool. Tick **proof
 mode** to build only the first 24 pages when you just want to test a KDP upload.
 
-Every interior contains, in order: half title, copyright, a two-page how-to-play
-with the rules, a page about the difficulty, the puzzles with page numbers from
-the first one, a Solutions divider on a right-hand page, every solution, and a
-"more in the series" page.
+Every interior contains, in order: half title (company, book, volume on three
+lines), copyright with the imprint mark, a contents built from the book itself,
+**the rules for every kind of sudoku the book holds** — two pages each — a page
+about the level, a QR page, the puzzles with page numbers from the first one, a
+Solutions divider on a right-hand page, every solution, the cage-combinations
+cheat sheet if the book has killer in it, a "more in the series" page and a
+closing QR page.
 
 ## No repeated puzzles
 

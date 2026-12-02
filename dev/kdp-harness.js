@@ -26,10 +26,27 @@ if (engineSha !== lock.sha256File) {
     "That file is vendored from the site and must not be hand-edited. Restore it with " +
     "dev/sync-engine.py.");
 }
+/* kids.js makes the small grids the vendored engine does not know about. It
+   is locked the same way, for the same reason: editing it changes every kids
+   puzzle in every book already printed. */
+const kidsSrc = fs.readFileSync(path.join(ROOT, "kids.js"), "utf8");
+const kidsLock = JSON.parse(fs.readFileSync(path.join(ROOT, "kids.lock.json"), "utf8"));
+const kidsSha = crypto.createHash("sha256").update(kidsSrc, "utf8").digest("hex");
+if (kidsSha !== kidsLock.sha256File) {
+  throw new Error(
+    "KIDS INTEGRITY FAILURE. kids.js does not match kids.lock.json.\n" +
+    "  expected " + kidsLock.sha256File + "\n  found    " + kidsSha + "\n" +
+    "Every 4x4 and 6x6 puzzle already printed came from the locked version. If the " +
+    "change is deliberate, re-stamp with dev/lock-kids.py.");
+}
+
 const core = fs.readFileSync(path.join(ROOT, "core.js"), "utf8");
 
 const EXPORTS = [
   "DIFFS","DIFF_CFG","DIFF_LABEL","CLASSIC_DIFFS","CLASSIC_CLUES","X_DIFFS","X_CLUES","H_DIFFS","H_CLUES","PAR",
+  "KIDS_LEVELS","KIDS_LABEL","KIDS_SHAPES","KIDS_SIZE","KIDS_GIVENS","KIDS_SALT","KIDS_AGES",
+  "dealKids","kidsCount","kidsSinglesSolvable",
+  "KDP_LEVEL_LABEL","kdpGridShape",
   "hyperWin","dealPuzzle","dealClassic","dealX","dealHyper","countSolutions","countClassic",
   "KDP_PRESETS","KDP_RATES","KDP_LAYOUT","KDP_MODE_NAME","KDP_MARGIN_IN","KDP_IN",
   "kdpPlan","kdpPricing","kdpWarnings","kdpLiveArea","kdpTrimPt","kdpTrimCategory","kdpGutterIn",
@@ -45,7 +62,7 @@ const EXPORTS = [
 
 const mod = new Function(
   "jsPDF",
-  engine + "\n" + core + "\nreturn {" + EXPORTS.join(",") + "};"
+  engine + "\n" + kidsSrc + "\n" + core + "\nreturn {" + EXPORTS.join(",") + "};"
 )(jsPDF);
 
 /* fonts/kdp-fonts.js assigns to window */
@@ -70,6 +87,7 @@ function dealOne(mode, diff, seed) {
   if (mode === "classic") return mod.dealClassic(seed, diff);
   if (mode === "x") return mod.dealX(seed, diff);
   if (mode === "hyper") return mod.dealHyper(seed, diff);
+  if (mode === "kids") return mod.dealKids(seed, diff);
   throw new Error("unknown mode " + mode);
 }
 
@@ -123,7 +141,7 @@ function build(bookId, opts) {
   const modeName = mod.KDP_MODE_NAME[book.mode] || book.mode;
   const bookModes = mod.kdpBookModes(mod.kdpBands(book), book.mode);
   const puzzles = deck.map(function (P, i) {
-    const q = seq[i], label = mod.DIFF_LABEL[q.difficulty] || q.difficulty;
+    const q = seq[i], label = mod.KDP_LEVEL_LABEL[q.difficulty] || q.difficulty;
     const kind = mod.KDP_MODE_NAME[q.mode] || q.mode;
     /* In a variety book the label on the puzzle says which kind it is, because
        the reader has to know which rules apply before they start. */
@@ -149,7 +167,7 @@ function build(bookId, opts) {
     bookId: bookId, mode: book.mode, diff: book.difficulty, bands: mod.kdpBands(book),
     seedStart: book.seedStart, seedEnd: book.seedEnd, puzzleCount: book.puzzleCount,
     puzzles: puzzles, front: front,
-    runningHead: modeName + " · " + (mod.DIFF_LABEL[book.difficulty] || book.difficulty),
+    runningHead: modeName + " · " + (mod.KDP_LEVEL_LABEL[book.difficulty] || book.difficulty),
     seriesList: mod.kdpSeriesList(books, bookId),
     assets: ASSETS,
     trace: true
@@ -164,7 +182,8 @@ function build(bookId, opts) {
 }
 
 module.exports = { mod: mod, books: books, build: build, dealOne: dealOne, FONTS: FONTS,
-                   ROOT: ROOT, engineSha: engineSha, engineSrc: engine };
+                   ROOT: ROOT, engineSha: engineSha, engineSrc: engine,
+                   kidsSrc: kidsSrc, kidsSha: kidsSha };
 
 if (require.main === module) {
   /* Dump the exporter's own combination tables, so dev/check-combos.py can hold

@@ -290,6 +290,7 @@ function kdpValidDifficulties(mode){
   if(mode === "classic") return CLASSIC_DIFFS;
   if(mode === "x")       return X_DIFFS;
   if(mode === "hyper")   return H_DIFFS;
+  if(mode === "kids")    return (typeof KIDS_LEVELS !== "undefined") ? KIDS_LEVELS : [];
   return [];
 }
 
@@ -579,10 +580,14 @@ function kdpAuditLedger(books){
 /* A puzzle is fully described by its solution grid plus which cells are given
    plus its cages, so that is what identity means here. */
 function kdpFingerprint(P){
-  let f = "";
-  for(let i=0;i<81;i++) f += P.sol[i];
+  /* Length comes off the puzzle: a 4x4 kids grid has sixteen cells, and
+     hashing eighty-one of them would read past the end and call every short
+     grid identical. */
+  const cells = (P.sol && P.sol.length) || 81;
+  let f = cells + ":";
+  for(let i=0;i<cells;i++) f += P.sol[i];
   f += "|";
-  for(let i=0;i<81;i++) f += P.given[i] ? "1" : "0";
+  for(let i=0;i<cells;i++) f += P.given[i] ? "1" : "0";
   if(P.cages && P.cages.length){
     f += "|";
     for(const g of P.cages) f += g.sum + ":" + g.cells.join(".") + ";";
@@ -684,26 +689,38 @@ function kdpFitGrid(availW, availH, reserve, opts){
    and off A4 onto preset-driven geometry, with print line weights.
 --------------------------------------------------------------------------- */
 function kdpDrawGrid(ctx, P, x, y, size, opt){
-  const doc = ctx.doc, cell = size/9;
+  /* Kids sudoku is four or six cells across, so nothing here may assume nine.
+     The shape comes off the puzzle; a 9x9 takes exactly the path it always
+     did, and the box rules differ per axis because a 6x6 box is three wide
+     and two tall. */
+  const shape = kdpGridShape(P);
+  const n = shape.n, cells = n*n;
+  const doc = ctx.doc, cell = size/n;
   const L = KDP_LAYOUT;
 
-  if(opt.tints && P.kind === "x"){
+  if(opt.tints && P.kind === "x" && n === 9){
     doc.setFillColor(L.tint, L.tint, L.tint);
     for(let i=0;i<9;i++){
       ctx.rect(x+i*cell, y+i*cell, cell, cell, "F");
       if(8-i !== i) ctx.rect(x+(8-i)*cell, y+i*cell, cell, cell, "F");
     }
   }
-  if(opt.tints && P.kind === "hyper"){
+  if(opt.tints && P.kind === "hyper" && n === 9){
     doc.setFillColor(L.tint, L.tint, L.tint);
     for(const rc of [[1,1],[1,5],[5,1],[5,5]])
       ctx.rect(x+rc[1]*cell, y+rc[0]*cell, 3*cell, 3*cell, "F");
   }
 
+  /* Rules are absolute point weights tuned against a 9x9 cell. A kids grid is
+     the same size overall with far fewer cells, so those weights would print as
+     hairlines against cells twice as wide. Scale them with the cell. */
+  const lw = 9/n;
+  const boxLineW = L.boxLineW*lw, cellLineW = L.cellLineW*lw;
   doc.setDrawColor(0);
-  for(let i=0;i<=9;i++){
-    doc.setLineWidth(i%3===0 ? L.boxLineW : L.cellLineW);
+  for(let i=0;i<=n;i++){
+    doc.setLineWidth(i%shape.boxW===0 ? boxLineW : cellLineW);
     ctx.line(x+i*cell, y, x+i*cell, y+size);
+    doc.setLineWidth(i%shape.boxH===0 ? boxLineW : cellLineW);
     ctx.line(x, y+i*cell, x+size, y+i*cell);
   }
 
@@ -717,10 +734,10 @@ function kdpDrawGrid(ctx, P, x, y, size, opt){
     doc.setLineWidth(L.cageLineW);
     doc.setLineDashPattern([cell*0.09, cell*0.075], 0);
     const diffAt = (i,j) => j<0 || P.cageOf[i] !== P.cageOf[j];
-    for(let i=0;i<81;i++){
-      const r=(i/9)|0, c=i%9, cx=x+c*cell, cy=y+r*cell;
-      const up=diffAt(i, r>0?i-9:-1), dn=diffAt(i, r<8?i+9:-1),
-            lf=diffAt(i, c>0?i-1:-1), rt=diffAt(i, c<8?i+1:-1);
+    for(let i=0;i<cells;i++){
+      const r=(i/n)|0, c=i%n, cx=x+c*cell, cy=y+r*cell;
+      const up=diffAt(i, r>0?i-n:-1), dn=diffAt(i, r<n-1?i+n:-1),
+            lf=diffAt(i, c>0?i-1:-1), rt=diffAt(i, c<n-1?i+1:-1);
       if(up) ctx.line(cx+(lf?inset:0), cy+inset, cx+cell-(rt?inset:0), cy+inset);
       if(dn) ctx.line(cx+(lf?inset:0), cy+cell-inset, cx+cell-(rt?inset:0), cy+cell-inset);
       if(lf) ctx.line(cx+inset, cy+(up?inset:0), cx+inset, cy+cell-(dn?inset:0));
@@ -737,7 +754,7 @@ function kdpDrawGrid(ctx, P, x, y, size, opt){
     doc.setFontSize(sumPt);
     doc.setTextColor(40,40,40);
     for(const g of P.cages){
-      const a = g.cells[0], r=(a/9)|0, c=a%9;
+      const a = g.cells[0], r=(a/n)|0, c=a%n;
       const s = String(g.sum);
       const tx = x+c*cell+inset*2.0, ty = y+r*cell+sumTop;
       const w = doc.getTextWidth(s);
@@ -768,8 +785,8 @@ function kdpDrawGrid(ctx, P, x, y, size, opt){
   const givenCy = digitCyFor(givenPt);
   const solCy   = digitCyFor(solPt);
 
-  for(let i=0;i<81;i++){
-    const r=(i/9)|0, c=i%9;
+  for(let i=0;i<cells;i++){
+    const r=(i/n)|0, c=i%n;
     if(P.given[i]){
       doc.setTextColor(0,0,0);
       doc.setFont(KDP_FONT_FAMILY, "bold");
@@ -793,7 +810,26 @@ function kdpDrawGrid(ctx, P, x, y, size, opt){
    rewritten for print: no taps, no keyboard shortcuts, no references to the
    app. Every field is overridable from the export form.
 --------------------------------------------------------------------------- */
-const KDP_MODE_NAME = { killer:"Killer Sudoku", classic:"Classic Sudoku", x:"Sudoku X", hyper:"Hyper Sudoku" };
+const KDP_MODE_NAME = { killer:"Killer Sudoku", classic:"Classic Sudoku", x:"Sudoku X",
+                        hyper:"Hyper Sudoku", kids:"Kids Sudoku" };
+
+/* Every level name in one place. The engine names the 9x9 difficulties and
+   kids.js names the grid sizes; the keys cannot collide, so one lookup serves
+   the whole exporter and nothing has to know which file a level came from. */
+const KDP_LEVEL_LABEL = Object.assign({},
+  (typeof DIFF_LABEL !== "undefined" ? DIFF_LABEL : {}),
+  (typeof KIDS_LABEL  !== "undefined" ? KIDS_LABEL  : {}));
+
+/* A puzzle's grid size and box shape, read off the puzzle rather than assumed.
+   Nine-by-nine is the default so everything written before kids sudoku existed
+   behaves exactly as it did. */
+function kdpGridShape(P){
+  const len = (P && P.sol && P.sol.length) || 81;
+  const n = Math.round(Math.sqrt(len)) || 9;
+  if(n === 4) return {n:4, boxW:2, boxH:2};
+  if(n === 6) return {n:6, boxW:3, boxH:2};
+  return {n:9, boxW:3, boxH:3};
+}
 
 const KDP_QR_URL = "https://zaneysudoku.com/";
 /* QR for KDP_QR_URL: 29x29 modules, version 3, error correction H (30%
@@ -901,6 +937,27 @@ const KDP_HOWTO = {
       {t:"p",  s:"Solutions begin on page {{SOLUTIONS_PAGE}}. They will keep."}
     ]
   ],
+  kids: [
+    [
+      {t:"h1", s:"How to play"},
+      {t:"p",  s:"Sudoku is a puzzle about putting numbers in the right squares. You never have to add anything up, and you never have to guess. If you can count, you can do these."},
+      {t:"h2", s:"The rules"},
+      {t:"li", s:"Every row going across must have each number once."},
+      {t:"li", s:"Every column going down must have each number once."},
+      {t:"li", s:"Every little box with thick lines round it must have each number once."},
+      {t:"p",  s:"That is it. A small grid uses the numbers 1 to 4, a bigger one uses 1 to 6, and the biggest uses 1 to 9. Some numbers are printed to start you off; the rest are for you to work out."},
+      {t:"p",  s:"Use a pencil. Everybody does."}
+    ],
+    [
+      {t:"h2", s:"How to find the next number"},
+      {t:"lead", lead:"Look for the busy lines. ", s:"Find a row, a column or a box that already has nearly all of its numbers. The empty square there has the fewest choices left, so it is the easiest one to fill in."},
+      {t:"lead", lead:"Ask where a number can go. ", s:"Pick a number — say 3 — and look at one box. Cross out every square in that box that is in a row or a column where a 3 already lives. If only one square is left, that is where the 3 goes."},
+      {t:"lead", lead:"If you get stuck, you have not missed your chance. ", s:"Go and look at a different part of the grid. The next easy square is somewhere else on the page, and finding it will often unlock the bit you were stuck on."},
+      {t:"h2", s:"A note for grown-ups"},
+      {t:"p",  s:"Every puzzle in this book can be finished one obvious step at a time, from the first square to the last. There is never a point where a child has to guess, try something and rub it out, or hold several possibilities in their head at once. Each one was checked to have exactly one answer and to be reachable that way before it was printed."},
+      {t:"p",  s:"Answers begin on page {{SOLUTIONS_PAGE}}, if they are needed."}
+    ]
+  ],
   hyper: [
     [
       {t:"h1", s:"How to play Hyper Sudoku"},
@@ -929,6 +986,7 @@ const KDP_GUIDES = {
   classic: "Guides, a solutions archive and four daily challenges are there too, along with a cage combinations cheat sheet and a strategy guide if you ever fancy trying killer sudoku.",
   x:       "Guides, a solutions archive and four daily challenges are there too, including a full beginner\u2019s guide and a strategy guide.",
   hyper:   "Guides, a solutions archive and four daily challenges are there too, including a full beginner\u2019s guide and a strategy guide.",
+  kids:    "There are bigger puzzles waiting there for when these get easy, plus guides that start from the very beginning and a fresh puzzle every day.",
   mixed:   "Every variation in this book is playable there too, alongside guides, a solutions archive and four daily challenges."
 };
 
@@ -943,6 +1001,26 @@ function kdpAboutBands(mode, bands, modes){
   const mixed = list.length > 1;
   const modeName = KDP_MODE_NAME[mode] || mode;
   const blocks = [{t:"h1", s:"About the puzzles in this book"}];
+  const kidsOnly = list.length === 1 && list[0] === "kids";
+  if(kidsOnly){
+    blocks.push({t:"p", s:"This book starts small and grows. The first puzzles are little "+
+      "grids with most of the numbers already filled in, and the last ones are full-size. "+
+      "Working straight through is the idea — each section is a step up from the one before."});
+    blocks.push({t:"h2", s:"What is in it"});
+    for(const r of ranges){
+      const lab = KDP_LEVEL_LABEL[r.difficulty] || r.difficulty;
+      const sz  = (typeof KIDS_SIZE !== "undefined" && KIDS_SIZE[r.difficulty]) || 9;
+      const gv  = (typeof KIDS_GIVENS !== "undefined" && KIDS_GIVENS[r.difficulty]) || 0;
+      const age = (typeof KIDS_AGES !== "undefined" && KIDS_AGES[r.difficulty]) || "";
+      blocks.push({t:"li", s:"Puzzles "+r.from+" to "+r.to+" — "+lab+", "+(sz*sz-gv)+
+        " squares to find"+(age ? " ("+age+")" : "")});
+    }
+    blocks.push({t:"p", s:"The ages are only a rough guide. Start wherever your child is "+
+      "happy and move on when the puzzles stop being a challenge."});
+    blocks.push({t:"p", s:"Every puzzle can be finished one easy step at a time. There is "+
+      "never a need to guess, and never a wrong turn to rub out."});
+    return blocks;
+  }
   if(mixed){
     const names = list.map(function(m){ return KDP_MODE_NAME[m] || m; });
     blocks.push({t:"p", s:"This book holds "+names.length+" kinds of sudoku: "+
@@ -957,7 +1035,7 @@ function kdpAboutBands(mode, bands, modes){
   }
   blocks.push({t:"h2", s:"How it is arranged"});
   for(const r of ranges){
-    const label = (typeof DIFF_LABEL !== "undefined" && DIFF_LABEL[r.difficulty]) || r.difficulty;
+    const label = KDP_LEVEL_LABEL[r.difficulty] || r.difficulty;
     const what = mixed ? ((KDP_MODE_NAME[r.mode] || r.mode) + ", " + String(label).toLowerCase()) : label;
     blocks.push({t:"li", s:"Puzzles "+r.from+" to "+r.to+" — "+what+" ("+r.count+" puzzle"+(r.count===1?"":"s")+")"});
   }
@@ -978,7 +1056,7 @@ function kdpAboutBands(mode, bands, modes){
 }
 
 function kdpAboutDifficulty(mode, diff){
-  const label = (typeof DIFF_LABEL !== "undefined" && DIFF_LABEL[diff]) || diff;
+  const label = KDP_LEVEL_LABEL[diff] || diff;
   const mins  = (typeof PAR !== "undefined" && PAR[mode] && PAR[mode][diff])
                   ? Math.round(PAR[mode][diff]/60) : null;
   const blocks = [{t:"h1", s:"About this difficulty"}];
@@ -988,8 +1066,26 @@ function kdpAboutDifficulty(mode, diff){
     hard:      "Properly hard. There will be points where no digit is immediately placeable and the only way forward is through the candidates.",
     expert:    "For solvers who already finish hard puzzles reliably. Long chains of deduction, and stretches where progress comes one cell at a time.",
     nightmare: "The top of the range, and not an exaggeration. These are built to resist. Set aside an evening and expect to leave one unfinished occasionally.",
-    cowards:   "Every puzzle here can be solved one obvious step at a time, start to finish. There is never a moment where you must guess or write out candidates — if you cannot see the next move, it is there and you have missed it."
+    cowards:   "Every puzzle here can be solved one obvious step at a time, start to finish. There is never a moment where you must guess or write out candidates — if you cannot see the next move, it is there and you have missed it.",
+    "4x4-easy": "The gentlest puzzle in the series: a small grid with most of it already done, and only five squares to find. A good first sudoku for a child who is still learning their numbers.",
+    "4x4":     "Sixteen squares and the numbers 1 to 4. A child who has never done a sudoku can finish one of these, and most take a few minutes.",
+    "6x6-easy": "A bigger grid, but two thirds of it is filled in to start with. The step between the little puzzles and the proper ones.",
+    "6x6":     "Thirty-six squares and the numbers 1 to 6. A step up from the little grids, and the one where it starts to feel like a proper puzzle.",
+    "9x9":     "The full-size grid, with the numbers 1 to 9 — but a gentle one. Plenty of numbers are filled in already, and there is always an easy square somewhere."
   };
+  if(mode === "kids"){
+    const sh = (typeof KIDS_SIZE !== "undefined" && KIDS_SIZE[diff]) ? KIDS_SIZE[diff] : 9;
+    const g  = (typeof KIDS_GIVENS !== "undefined" && KIDS_GIVENS[diff]) ? KIDS_GIVENS[diff] : null;
+    blocks[0] = {t:"h1", s:"About the puzzles in this book"};
+    blocks.push({t:"p", s:"These are "+label+" puzzles. "+(tone[diff]||"")});
+    if(g) blocks.push({t:"p", s:"Each one starts with "+g+" of its "+(sh*sh)+
+      " squares already filled in, so there are "+((sh*sh)-g)+" to find."});
+    if(typeof KIDS_AGES !== "undefined" && KIDS_AGES[diff])
+      blocks.push({t:"p", s:"Suits "+KIDS_AGES[diff]+" — though that is a guess about children in general, and you know yours."});
+    blocks.push({t:"p", s:"Every puzzle can be finished one easy step at a time. There is never a need to guess, and never a need to write out a list of maybes — if the next number is not obvious yet, it is somewhere else on the grid."});
+    blocks.push({t:"p", s:"The answers are at the back, and the page they start on is printed in the rules."});
+    return blocks;
+  }
   blocks.push({t:"p", s:(mode==="killer"?"Killer sudoku, ":mode==="x"?"Sudoku X, ":mode==="hyper"?"Hyper sudoku, ":"Classic sudoku, ")+
                         String(label).toLowerCase()+". "+(tone[diff]||"")});
 
@@ -1017,7 +1113,7 @@ function kdpDefaultFront(mode, diff, opts){
   const modes = (opts.modes && opts.modes.length) ? opts.modes : [mode];
   const mixed = modes.length > 1;
   const modeName = mixed ? "Sudoku Variety" : (KDP_MODE_NAME[mode] || "Sudoku");
-  const label = (typeof DIFF_LABEL !== "undefined" && DIFF_LABEL[diff]) || diff;
+  const label = KDP_LEVEL_LABEL[diff] || diff;
   /* The half title is three lines, always, in this order: the company, the
      book, then the volume. They are separate fields because they are set in
      different type and because "Zaney Sudoku Killer Sudoku Vol 1" on one line
@@ -1409,7 +1505,7 @@ function kdpContents(plan, cfg){
   for(const b of bands){
     const n = Math.min(b.count, plan.puzzleCount - from);
     if(!(n > 0)) break;
-    const level = b.difficulty && typeof DIFF_LABEL !== "undefined" && DIFF_LABEL[b.difficulty];
+    const level = b.difficulty && KDP_LEVEL_LABEL[b.difficulty];
     const kind = modes.length > 1 ? (KDP_MODE_NAME[b.mode] || b.mode) : null;
     const name = kind ? (level ? kind + " · " + level : kind) : level;
     rows.push({label: (name ? name + " — puzzles " : "Puzzles ") + (from+1) + "–" + (from+n),
@@ -1815,8 +1911,8 @@ function kdpCollectText(cfg){
                "More volumes in this series are listed on the previous page.",
                "Contents", "Solutions", "Puzzles ", "0123456789", cfg.front.guides];
   for(const b of (cfg.bands||[])){
-    if(b.difficulty && typeof DIFF_LABEL !== "undefined" && DIFF_LABEL[b.difficulty])
-      out.push(DIFF_LABEL[b.difficulty] + " — puzzles ");
+    if(b.difficulty && KDP_LEVEL_LABEL[b.difficulty])
+      out.push(KDP_LEVEL_LABEL[b.difficulty] + " — puzzles ");
     if(b.mode && KDP_MODE_NAME[b.mode]) out.push(KDP_MODE_NAME[b.mode] + " · ");
   }
   for(const line of cfg.front.copyright||[]) out.push(line);
